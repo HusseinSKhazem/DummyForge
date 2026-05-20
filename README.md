@@ -1,0 +1,93 @@
+# DummyForge
+
+Mock REST APIs by pasting JSON. Mock URLs preserve the exact path structure of
+the real API, so swapping from real to mock in client code is a single base-URL
+change — no path rewriting, no SDK changes.
+
+```
+Real:  https://hussein.qa/mojservice/getresults
+Mock:  https://dummyforge.app/mojservice/getresults
+```
+
+## What it does
+
+- Create collections (each owns a URL prefix like `/mojservice`)
+- Add endpoints (method + path + status code + headers + JSON body + latency)
+- Path params via `:name` syntax (`/case/:id`, `/users/:userId/posts/:postId`)
+- More specific matches win over param-heavy ones (`/users/me` beats `/users/:id` for `/users/me`)
+- Real-time hit log (last 50 requests per endpoint, headers + body)
+- No login. Anonymous browser cookie scopes ownership invisibly.
+
+## Tech
+
+- .NET 10, Blazor Server
+- SQLite (single `dummyforge.db` file, no separate database server)
+- Monaco editor for JSON (CDN-loaded with textarea fallback)
+- Serilog console logging
+- xUnit + FluentAssertions for tests (resolver, services, validators)
+
+## Run locally
+
+```bash
+dotnet run --project src/DummyForge.Web
+```
+
+Visit <http://localhost:5000>. The dashboard is at `/dashboard`. SQLite file is
+created next to the binary on first boot and migrations apply automatically.
+
+Run tests:
+
+```bash
+dotnet test
+```
+
+## Run with Docker
+
+```bash
+docker compose up --build -d
+```
+
+The app listens on `:8080`. Data persists in the `dummyforge-data` named volume.
+
+## Project layout
+
+```
+src/DummyForge.Web/
+  Components/
+    Pages/         Home (landing), Dashboard
+    Layout/        MainLayout, DashboardLayout
+    Dashboard/    CollectionsSidebar, EndpointEditor, TestPanel, HitLogList, MonacoEditor
+    Shared/        ConfirmModal, ToastHost, MethodPill
+  Data/
+    Entities/      Collection, MockEndpoint, HitLog
+    Migrations/    EF Core migrations
+    ApplicationDbContext.cs
+  Services/
+    CollectionService, EndpointService    user-facing CRUD
+    MockResolver                          core path matching
+    HitLogger                             channel-based, non-blocking
+    SlugValidator, ReservedSlugs, HttpVerbs
+    OwnerContext, DashboardState, ToastService
+  HostedServices/
+    HitLogDrainService        batch-inserts logs from the channel
+    HitLogRetentionService    deletes logs older than 7 days daily
+  Middleware/
+    OwnerCookieMiddleware     issues an anonymous browser cookie
+    MockServingEndpoint       catch-all that serves mocks
+  wwwroot/js/                 Monaco loader + clipboard helpers
+tests/DummyForge.Web.Tests/   MockResolver, services, validators
+```
+
+## How the mock URL resolves
+
+1. Catch-all endpoint `/{collectionSlug}/{**path}` matches every method
+2. Look up collection by slug (404 if not found)
+3. Filter collection's endpoints by method
+4. For each candidate, segment-match path; `:name` matches any single segment
+5. Pick the match with the fewest path params (most specific wins)
+6. Apply `LatencyMs` delay, response headers, status code, and body
+7. Log the hit non-blocking via a bounded channel
+
+## License
+
+Personal flagship project. Add a license file before publishing.
