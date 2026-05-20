@@ -1,0 +1,734 @@
+@inject IEndpointService Endpoints
+@inject ICollectionService Collections
+@inject IScenarioService ScenarioSvc
+@inject OwnerContext Owner
+@inject DashboardState State
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (State.ActiveCollection is null)
+{
+    <div class="empty">
+        <div class="empty-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+            </svg>
+        </div>
+        <h3>Pick a collection</h3>
+        <p>Collections group related mock endpoints under one URL prefix.</p>
+    </div>
+}
+else if (_form is null)
+{
+    <div class="empty">
+        <div class="empty-icon">+</div>
+        <h3>No endpoint selected</h3>
+        <p>Pick an endpoint from the sidebar, or add a new one to start mocking.</p>
+        <button class="btn btn-primary" @onclick="StartNew">+ New endpoint</button>
+    </div>
+}
+else
+{
+    <div class="editor-url-section">
+        <div class="editor-url-bar @(!string.IsNullOrEmpty(_pathError) ? "invalid" : "")">
+            <select class="method-select method-@(_form.Method.ToLower())"
+                    @bind="_form.Method" @bind:event="oninput" @bind:after="MarkDirty">
+                @foreach (var m in HttpVerbs.All)
+                {
+                    <option value="@m">@m</option>
+                }
+            </select>
+            <input class="url-path-input mono" placeholder="/users/:id"
+                   @bind="_form.Path" @bind:event="oninput" @bind:after="OnPathChanged" />
+            <div class="url-bar-right">
+                @if (!_isNew)
+                {
+                    <button class="btn btn-danger btn-sm" @onclick="RequestDelete">Delete</button>
+                }
+                <button class="btn btn-primary btn-sm" disabled="@(!CanSave || _saving)" @onclick="Save">
+                    @if (_saving) { <span class="spinner"></span> }
+                    @(_isNew ? "Create" : "Save")
+                </button>
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(_pathError))
+        {
+            <div class="error-text" style="margin-top:5px;">@_pathError</div>
+        }
+        <div class="hint" style="margin-top:4px;">
+            Collection prefix: <code>/@State.ActiveCollection.Slug</code> &nbsp;·&nbsp; Use <code>:name</code> for path params
+        </div>
+    </div>
+
+    <div class="editor-tabs">
+        <button class="tab-btn @(_activeTab == "body" ? "active" : "")" @onclick="@(() => SetTab("body"))">
+            Body
+            @if (!string.IsNullOrEmpty(_jsonWarning))
+            {
+                <span class="tab-warn">!</span>
+            }
+        </button>
+        <button class="tab-btn @(_activeTab == "headers" ? "active" : "")" @onclick="@(() => SetTab("headers"))">
+            Headers
+            @{
+                var hdrCount = _headerRows.Count(r => !string.IsNullOrWhiteSpace(r.Key));
+                if (hdrCount > 0)
+                {
+                    <span class="tab-badge">@hdrCount</span>
+                }
+            }
+        </button>
+        <button class="tab-btn @(_activeTab == "settings" ? "active" : "")" @onclick="@(() => SetTab("settings"))">
+            Settings
+        </button>
+        <button class="tab-btn @(_activeTab == "ai" ? "active" : "") @(_form.UseAiResponse ? "ai-on" : "")"
+                @onclick="@(() => SetTab("ai"))">
+            AI
+            @if (_form.UseAiResponse)
+            {
+                <span class="ai-dot"></span>
+            }
+        </button>
+        <button class="tab-btn @(_activeTab == "scenarios" ? "active" : "") @(_form.ScenarioMode != "none" ? "scenarios-on" : "")"
+                @onclick="@(() => SetTab("scenarios"))">
+            Scenarios
+            @{
+                var scenCount = _scenarios.Count;
+                if (_form.ScenarioMode != "none" && scenCount > 0)
+                {
+                    <span class="tab-badge scenarios-badge">@scenCount</span>
+                }
+                else if (_form.ScenarioMode != "none")
+                {
+                    <span class="tab-warn">!</span>
+                }
+            }
+        </button>
+    </div>
+
+    <div class="tab-pane">
+        @if (_activeTab == "body")
+        {
+            <div class="tab-toolbar">
+                <span class="label" style="margin:0;">Response body (JSON)</span>
+                @if (!string.IsNullOrEmpty(_jsonWarning))
+                {
+                    <span class="hint" style="color:var(--warning); margin:0;">⚠ @_jsonWarning</span>
+                }
+            </div>
+            @if (_form.ScenarioMode != "none")
+            {
+                <div class="scenario-fallback-note">
+                    <span>⚙</span>
+                    <span>Scenarios are active — this body is used as <strong>fallback</strong> if all scenarios are deleted.</span>
+                </div>
+            }
+            <MonacoEditor Value="@_form.ResponseBody" ValueChanged="OnBodyChanged" @ref="_monacoEditor" />
+            @if (_form.UseAiResponse)
+            {
+                <div class="ai-template-note">
+                    <span class="ai-dot"></span>
+                    This body is the <strong>template</strong> — Claude returns the same keys with fresh realistic values on every request.
+                </div>
+            }
+        }
+        else if (_activeTab == "headers")
+        {
+            @foreach (var (kv, idx) in _headerRows.Select((kv, i) => (kv, i)))
+            {
+                <div class="kv-row" @key="idx">
+                    <input class="input mono" placeholder="Header-Name" value="@kv.Key"
+                           @oninput="@(e => UpdateHeaderKey(idx, e.Value?.ToString() ?? ""))" />
+                    <input class="input mono" placeholder="value" value="@kv.Value"
+                           @oninput="@(e => UpdateHeaderValue(idx, e.Value?.ToString() ?? ""))" />
+                    <button class="btn btn-ghost btn-sm btn-icon" title="Remove" @onclick="() => RemoveHeader(idx)">×</button>
+                </div>
+            }
+            <button class="btn btn-sm" style="margin-top:10px;" @onclick="AddHeader">+ Add header</button>
+        }
+        else if (_activeTab == "settings")
+        {
+            <div class="settings-grid">
+                <div class="form-row" style="margin:0;">
+                    <label class="label">Status code</label>
+                    <input class="input mono" type="number" min="100" max="599"
+                           @bind="_form.StatusCode" @bind:event="oninput" @bind:after="MarkDirty" />
+                    <div class="hint">@GetStatusLabel(_form.StatusCode)</div>
+                </div>
+                <div class="form-row" style="margin:0;">
+                    <label class="label">Latency: <span class="mono">@_form.LatencyMs ms</span></label>
+                    <div class="range-row">
+                        <input type="range" min="0" max="100" step="1"
+                               value="@LatencySliderValue" @oninput="OnLatencySliderInput" />
+                        <input class="input mono" type="number" min="0" max="10000"
+                               @bind="_form.LatencyMs" @bind:event="oninput" @bind:after="MarkDirty" />
+                    </div>
+                    <div class="hint">Simulates network delay (0–10 s). Set to 0 for instant.</div>
+                </div>
+            </div>
+        }
+        else if (_activeTab == "ai")
+        {
+            <div class="ai-tab">
+                <div class="ai-toggle-card" @onclick="ToggleAi">
+                    <div class="ai-switch-track @(_form.UseAiResponse ? "on" : "")">
+                        <div class="ai-switch-thumb"></div>
+                    </div>
+                    <div class="ai-toggle-text">
+                        <div class="ai-toggle-title">AI-generated responses</div>
+                        <div class="hint" style="margin:0;">Every request gets a fresh Claude-generated response — same JSON shape, different realistic values.</div>
+                    </div>
+                </div>
+
+                @if (_form.UseAiResponse)
+                {
+                    <div class="ai-config">
+                        <div class="form-row">
+                            <label class="label">Context hint <span class="label-opt">(optional)</span></label>
+                            <input class="input" placeholder='e.g. "Middle East users, Arabic names, past 30 days"'
+                                   @bind="_form.AiHint" @bind:event="oninput" @bind:after="MarkDirty" />
+                            <div class="hint">Guides Claude on the kind of realistic data to generate.</div>
+                        </div>
+
+                        <div class="ai-how-box">
+                            <div class="ai-how-title">How it works</div>
+                            <ol class="ai-how-list">
+                                <li>Define your JSON structure in the <strong>Body</strong> tab (this is the template)</li>
+                                <li>Each time your mock URL is hit, Claude generates a new response matching that structure</li>
+                                <li>Same keys, same nesting — IDs, names, dates, values are always fresh</li>
+                                <li>Falls back to your static body if AI is unavailable</li>
+                            </ol>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else if (_activeTab == "scenarios")
+        {
+            <div class="scenarios-tab">
+
+                <!-- Mode selector -->
+                <div class="scenario-mode-bar">
+                    <span class="label" style="margin:0 12px 0 0;">Cycling mode</span>
+                    <div class="scenario-mode-options">
+                        <button class="scenario-mode-btn @(_form.ScenarioMode == "none" ? "active" : "")"
+                                @onclick="@(() => SetScenarioMode("none"))">
+                            <span class="mode-name">Off</span>
+                            <span class="mode-desc">Use default body &amp; status</span>
+                        </button>
+                        <button class="scenario-mode-btn @(_form.ScenarioMode == "roundrobin" ? "active" : "")"
+                                @onclick="@(() => SetScenarioMode("roundrobin"))">
+                            <span class="mode-name">Round-robin</span>
+                            <span class="mode-desc">1 → 2 → 3 → 1 → …</span>
+                        </button>
+                        <button class="scenario-mode-btn @(_form.ScenarioMode == "random" ? "active" : "")"
+                                @onclick="@(() => SetScenarioMode("random"))">
+                            <span class="mode-name">Random</span>
+                            <span class="mode-desc">Picks randomly each request</span>
+                        </button>
+                    </div>
+                </div>
+
+                @if (_form.ScenarioMode == "none")
+                {
+                    <div class="scenario-off-hint">
+                        Enable <strong>Round-robin</strong> or <strong>Random</strong> to define a list of responses that
+                        cycle on every request — perfect for simulating success/error flows, paginated data, or any
+                        multi-state API without touching your client code.
+                    </div>
+                }
+                else
+                {
+                    @if (_scenariosLoading)
+                    {
+                        <div class="hint" style="text-align:center; padding:28px 0;">Loading scenarios…</div>
+                    }
+                    else
+                    {
+                        @if (_scenarios.Count == 0)
+                        {
+                            <div class="scenario-empty">
+                                No scenarios yet — add your first one below.
+                            </div>
+                        }
+
+                        @foreach (var (s, idx) in _scenarios.Select((s, i) => (s, i)))
+                        {
+                            <div class="scenario-card" @key="idx">
+                                <div class="scenario-card-head">
+                                    <span class="scenario-num">@(idx + 1)</span>
+                                    <input class="input scenario-label-input" placeholder="Label (e.g. Success)"
+                                           value="@s.Label"
+                                           @oninput="@(e => UpdateScenarioLabel(idx, e.Value?.ToString()))" />
+                                    <select class="select scenario-status-select"
+                                            @onchange="@(e => UpdateScenarioStatus(idx, e.Value?.ToString()))">
+                                        @foreach (var sc in new[] { 200, 201, 204, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503 })
+                                        {
+                                            <option value="@sc" selected="@(s.StatusCode == sc)">@sc @GetStatusLabel(sc)</option>
+                                        }
+                                    </select>
+                                    <div class="scenario-card-actions">
+                                        <button class="btn btn-ghost btn-sm btn-icon" title="Move up"
+                                                disabled="@(idx == 0)"
+                                                @onclick="() => MoveScenario(idx, -1)">↑</button>
+                                        <button class="btn btn-ghost btn-sm btn-icon" title="Move down"
+                                                disabled="@(idx >= _scenarios.Count - 1)"
+                                                @onclick="() => MoveScenario(idx, 1)">↓</button>
+                                        <button class="btn btn-ghost btn-sm btn-icon scenario-delete-btn" title="Remove"
+                                                @onclick="() => RemoveScenario(idx)">×</button>
+                                    </div>
+                                </div>
+                                <textarea class="textarea mono scenario-body" rows="5"
+                                          placeholder="{}"
+                                          @oninput="@(e => UpdateScenarioBody(idx, e.Value?.ToString()))">@s.Body</textarea>
+                            </div>
+                        }
+
+                        <button class="btn btn-sm" style="margin-top:4px;" @onclick="AddScenario">+ Add scenario</button>
+
+                        <div class="scenario-save-hint">
+                            Changes take effect after clicking <strong>Save</strong> in the URL bar.
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+<ConfirmModal Visible="_confirmDelete"
+              Title="Delete this endpoint?"
+              Body="@($"This will permanently remove {_form?.Method} {_form?.Path}.")"
+              ConfirmText="Delete"
+              CancelText="Keep it"
+              Danger="true"
+              OnConfirmed="DoDelete"
+              OnCancelled="() => { _confirmDelete = false; StateHasChanged(); }" />
+
+@code {
+    public record EditableEndpoint
+    {
+        public string Method { get; set; } = "GET";
+        public string Path { get; set; } = "/";
+        public int StatusCode { get; set; } = 200;
+        public string ResponseBody { get; set; } = "";
+        public string ResponseHeaders { get; set; } = "{\"Content-Type\":\"application/json\"}";
+        public int LatencyMs { get; set; }
+        public bool UseAiResponse { get; set; }
+        public string? AiHint { get; set; }
+        public string ScenarioMode { get; set; } = "none";
+    }
+
+    public class EditableScenario
+    {
+        public Guid? Id { get; set; }
+        public string Label { get; set; } = "";
+        public int StatusCode { get; set; } = 200;
+        public string Body { get; set; } = "{}";
+    }
+
+    private EditableEndpoint? _form;
+    private List<KeyValuePair<string, string>> _headerRows = new();
+    private List<EditableScenario> _scenarios = [];
+    private HashSet<Guid> _deletedScenarioIds = [];
+    private bool _scenariosLoading;
+    private bool _isNew;
+    private bool _saving;
+    private bool _confirmDelete;
+    private string? _pathError;
+    private string? _jsonWarning;
+    private Guid? _editingId;
+    private MonacoEditor? _monacoEditor;
+    private string _activeTab = "body";
+
+    protected override void OnInitialized() => State.Changed += OnStateChanged;
+
+    private void OnStateChanged()
+    {
+        var ep = State.ActiveEndpoint;
+        if (ep is null && !_isNew && _form is not null)
+        {
+            _form = null;
+            _headerRows.Clear();
+            _scenarios = [];
+            _deletedScenarioIds = [];
+            _editingId = null;
+            _ = InvokeAsync(StateHasChanged);
+        }
+        else if (ep is not null && _editingId != ep.Id)
+        {
+            LoadFromEntity(ep);
+            _ = InvokeAsync(StateHasChanged);
+            _ = InvokeAsync(() => LoadScenariosAsync(ep.Id));
+        }
+        else
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void LoadFromEntity(MockEndpoint ep)
+    {
+        _form = new EditableEndpoint
+        {
+            Method = ep.Method,
+            Path = ep.Path,
+            StatusCode = ep.StatusCode,
+            ResponseBody = ep.ResponseBody ?? "",
+            ResponseHeaders = ep.ResponseHeaders ?? "{}",
+            LatencyMs = ep.LatencyMs,
+            UseAiResponse = ep.UseAiResponse,
+            AiHint = ep.AiHint,
+            ScenarioMode = ep.ScenarioMode ?? "none"
+        };
+        _headerRows = ParseHeaders(ep.ResponseHeaders ?? "{}");
+        _scenarios = [];
+        _deletedScenarioIds = [];
+        _isNew = false;
+        _editingId = ep.Id;
+        _pathError = null;
+        _jsonWarning = null;
+        _activeTab = "body";
+        State.MarkDirty(false);
+    }
+
+    private async Task LoadScenariosAsync(Guid endpointId)
+    {
+        _scenariosLoading = true;
+        StateHasChanged();
+        try
+        {
+            var list = await ScenarioSvc.ListAsync(endpointId, Owner.Token);
+            _scenarios = list.Select(s => new EditableScenario
+            {
+                Id = s.Id,
+                Label = s.Label ?? "",
+                StatusCode = s.StatusCode,
+                Body = s.ResponseBody ?? ""
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Toasts.Err($"Could not load scenarios: {ex.Message}");
+            _scenarios = [];
+        }
+        finally
+        {
+            _scenariosLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    public void StartNew()
+    {
+        _form = new EditableEndpoint
+        {
+            Method = "GET",
+            Path = "/",
+            StatusCode = 200,
+            ResponseBody = "{\n  \"hello\": \"world\"\n}",
+            LatencyMs = 0
+        };
+        _headerRows = new() { new("Content-Type", "application/json") };
+        SyncHeadersIntoForm();
+        _scenarios = [];
+        _deletedScenarioIds = [];
+        _isNew = true;
+        _editingId = null;
+        _activeTab = "body";
+        State.SetActiveEndpoint(null);
+        State.MarkDirty(true);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void SetTab(string tab) => _activeTab = tab;
+
+    private void ToggleAi()
+    {
+        if (_form is null) return;
+        _form.UseAiResponse = !_form.UseAiResponse;
+        MarkDirty();
+        StateHasChanged();
+    }
+
+    private void SetScenarioMode(string mode)
+    {
+        if (_form is null) return;
+        _form.ScenarioMode = mode;
+        MarkDirty();
+        StateHasChanged();
+    }
+
+    private void AddScenario()
+    {
+        _scenarios.Add(new EditableScenario { StatusCode = 200, Body = "{\n  \n}" });
+        MarkDirty();
+    }
+
+    private void RemoveScenario(int idx)
+    {
+        if (idx < 0 || idx >= _scenarios.Count) return;
+        var s = _scenarios[idx];
+        if (s.Id.HasValue) _deletedScenarioIds.Add(s.Id.Value);
+        _scenarios.RemoveAt(idx);
+        MarkDirty();
+    }
+
+    private void MoveScenario(int idx, int direction)
+    {
+        var newIdx = idx + direction;
+        if (newIdx < 0 || newIdx >= _scenarios.Count) return;
+        (_scenarios[idx], _scenarios[newIdx]) = (_scenarios[newIdx], _scenarios[idx]);
+        MarkDirty();
+    }
+
+    private void UpdateScenarioLabel(int idx, string? val)
+    {
+        if (idx < 0 || idx >= _scenarios.Count) return;
+        _scenarios[idx].Label = val ?? "";
+        MarkDirty();
+    }
+
+    private void UpdateScenarioBody(int idx, string? val)
+    {
+        if (idx < 0 || idx >= _scenarios.Count) return;
+        _scenarios[idx].Body = val ?? "";
+        MarkDirty();
+    }
+
+    private void UpdateScenarioStatus(int idx, string? val)
+    {
+        if (!int.TryParse(val, out var code)) return;
+        if (idx < 0 || idx >= _scenarios.Count) return;
+        _scenarios[idx].StatusCode = code;
+        MarkDirty();
+    }
+
+    private bool CanSave => _form is not null && string.IsNullOrEmpty(_pathError) && !string.IsNullOrWhiteSpace(_form.Path);
+
+    private void MarkDirty() => State.MarkDirty(true);
+
+    private void OnPathChanged()
+    {
+        if (_form is null) return;
+        var p = (_form.Path ?? "").Trim();
+        _pathError = null;
+        if (string.IsNullOrEmpty(p) || !p.StartsWith('/'))
+            _pathError = "Path must start with /";
+        else if (p.Contains("//"))
+            _pathError = "Path may not contain //";
+        else if (p.Length > 500)
+            _pathError = "Path is too long";
+        MarkDirty();
+    }
+
+    private void OnBodyChanged(string v)
+    {
+        if (_form is null) return;
+        _form.ResponseBody = v;
+        ValidateJson();
+        MarkDirty();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ValidateJson()
+    {
+        if (_form is null) { _jsonWarning = null; return; }
+        var isJsonContentType = _headerRows.Any(kv =>
+            kv.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)
+            && kv.Value.Contains("json", StringComparison.OrdinalIgnoreCase));
+        if (!isJsonContentType || string.IsNullOrWhiteSpace(_form.ResponseBody)) { _jsonWarning = null; return; }
+        try { System.Text.Json.JsonDocument.Parse(_form.ResponseBody); _jsonWarning = null; }
+        catch (System.Text.Json.JsonException) { _jsonWarning = "Not valid JSON (will still be served as-is)."; }
+    }
+
+    private int LatencySliderValue => _form is null ? 0 : LatencyToSlider(_form.LatencyMs);
+    private static int LatencyToSlider(int ms) =>
+        ms <= 0 ? 0 : (int)Math.Round(Math.Log10(ms + 1) / Math.Log10(10_001) * 100);
+    private static int SliderToLatency(int slider) =>
+        slider <= 0 ? 0 : (int)Math.Round(Math.Pow(10, slider / 100.0 * Math.Log10(10_001)) - 1);
+
+    private void OnLatencySliderInput(ChangeEventArgs e)
+    {
+        if (_form is null) return;
+        if (int.TryParse(e.Value?.ToString(), out var s))
+        {
+            _form.LatencyMs = SliderToLatency(s);
+            MarkDirty();
+        }
+    }
+
+    private void AddHeader()
+    {
+        _headerRows.Add(new("", ""));
+        MarkDirty();
+    }
+
+    private void RemoveHeader(int idx)
+    {
+        if (idx < 0 || idx >= _headerRows.Count) return;
+        _headerRows.RemoveAt(idx);
+        SyncHeadersIntoForm();
+        ValidateJson();
+        MarkDirty();
+    }
+
+    private void UpdateHeaderKey(int idx, string newKey)
+    {
+        if (idx < 0 || idx >= _headerRows.Count) return;
+        _headerRows[idx] = new(newKey, _headerRows[idx].Value);
+        SyncHeadersIntoForm();
+        ValidateJson();
+        MarkDirty();
+    }
+
+    private void UpdateHeaderValue(int idx, string newValue)
+    {
+        if (idx < 0 || idx >= _headerRows.Count) return;
+        _headerRows[idx] = new(_headerRows[idx].Key, newValue);
+        SyncHeadersIntoForm();
+        ValidateJson();
+        MarkDirty();
+    }
+
+    private void SyncHeadersIntoForm()
+    {
+        if (_form is null) return;
+        var map = new Dictionary<string, string>();
+        foreach (var kv in _headerRows)
+        {
+            if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+            map[kv.Key] = kv.Value ?? "";
+        }
+        _form.ResponseHeaders = System.Text.Json.JsonSerializer.Serialize(map);
+    }
+
+    private static List<KeyValuePair<string, string>> ParseHeaders(string json)
+    {
+        try
+        {
+            var d = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new();
+            return d.Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value)).ToList();
+        }
+        catch { return new(); }
+    }
+
+    private static string GetStatusLabel(int code) => code switch
+    {
+        200 => "OK — standard success",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => ""
+    };
+
+    private async Task Save()
+    {
+        if (_form is null || State.ActiveCollection is null) return;
+        SyncHeadersIntoForm();
+        _saving = true;
+        StateHasChanged();
+        try
+        {
+            var input = new EndpointInput(
+                _form.Method, _form.Path.Trim(), _form.StatusCode,
+                _form.ResponseBody ?? "", _form.ResponseHeaders, _form.LatencyMs,
+                _form.UseAiResponse, _form.AiHint, _form.ScenarioMode);
+
+            Result<MockEndpoint> result = _isNew
+                ? await Endpoints.CreateAsync(State.ActiveCollection.Id, input, Owner.Token)
+                : await Endpoints.UpdateAsync(_editingId!.Value, input, Owner.Token);
+
+            if (!result.IsOk)
+            {
+                Toasts.Err(result.Error!);
+                return;
+            }
+
+            var savedId = result.Value!.Id;
+
+            // Persist scenario changes (isolated try so endpoint save is never undone)
+            try { await SaveScenariosAsync(savedId); }
+            catch (Exception ex) { Toasts.Err($"Scenarios partially saved: {ex.Message}"); }
+
+            Toasts.Ok(_isNew ? "Endpoint created" : "Saved");
+            var fresh = await Endpoints.ListAsync(State.ActiveCollection.Id, Owner.Token);
+            State.SetEndpoints(fresh);
+            var saved = fresh.FirstOrDefault(e => e.Id == savedId);
+            if (saved != null) { LoadFromEntity(saved); State.SetActiveEndpoint(saved); }
+            State.MarkDirty(false);
+
+            // Reload persisted scenarios (fire-and-forget to avoid blocking the event handler)
+            if (saved != null)
+                _ = InvokeAsync(() => LoadScenariosAsync(saved.Id));
+        }
+        catch (Exception ex)
+        {
+            Toasts.Err($"Save failed: {ex.Message}");
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveScenariosAsync(Guid endpointId)
+    {
+        // Delete removed scenarios first
+        foreach (var id in _deletedScenarioIds)
+            await ScenarioSvc.DeleteAsync(id, Owner.Token);
+        _deletedScenarioIds.Clear();
+
+        // Upsert current scenarios (order = list position)
+        for (var i = 0; i < _scenarios.Count; i++)
+        {
+            var s = _scenarios[i];
+            var inp = new ScenarioInput(s.Label, s.StatusCode, s.Body, i);
+            if (s.Id.HasValue)
+            {
+                var r = await ScenarioSvc.UpdateAsync(s.Id.Value, inp, Owner.Token);
+                if (!r.IsOk) Toasts.Err(r.Error!);
+            }
+            else
+            {
+                var r = await ScenarioSvc.CreateAsync(endpointId, inp, Owner.Token);
+                if (r.IsOk) s.Id = r.Value!.Id;
+                else Toasts.Err(r.Error!);
+            }
+        }
+    }
+
+    private void RequestDelete() => _confirmDelete = true;
+
+    private async Task DoDelete()
+    {
+        _confirmDelete = false;
+        if (_editingId is null || State.ActiveCollection is null) return;
+        var r = await Endpoints.DeleteAsync(_editingId.Value, Owner.Token);
+        if (!r.IsOk) { Toasts.Err(r.Error!); return; }
+        Toasts.Ok("Endpoint deleted");
+        var fresh = await Endpoints.ListAsync(State.ActiveCollection.Id, Owner.Token);
+        State.SetEndpoints(fresh);
+        State.SetActiveEndpoint(null);
+        _form = null;
+        _scenarios = [];
+        _deletedScenarioIds = [];
+        _editingId = null;
+        StateHasChanged();
+    }
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git clone *)",
+      "PowerShell(Get-Process -Name \"dotnet\" -ErrorAction SilentlyContinue)",
+      "PowerShell(Stop-Process -Force 2>$null)",
+      "Bash(sqlite3 dummyforge.db \"SELECT c.Slug, e.Method, e.Path, e.UseAiResponse, e.AiHint FROM Collections c JOIN Endpoints e ON e.CollectionId = c.Id;\")",
+      "PowerShell(Start-Sleep -Seconds 6; try { $r = Invoke-WebRequest -Uri \"http://localhost:5000\" -TimeoutSec 8 -UseBasicParsing; Write-Host \"UP $\\($r.StatusCode\\)\" } catch { Write-Host \"Not ready: $_\" })",
+      "mcp__Claude_in_Chrome__tabs_context_mcp"
+    ]
+  }
+}

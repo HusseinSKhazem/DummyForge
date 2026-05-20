@@ -1,0 +1,25 @@
+@using DummyForge.Web.Services
+@inject ToastService Toasts
+@implements IDisposable
+
+<div class="toast-stack">
+    @foreach (var t in Toasts.Items.ToArray())
+    {
+        <div class="toast @KindClass(t.Kind)" @key="t.Id">
+            <span style="flex:1;">@t.Message</span>
+            <button class="btn btn-ghost btn-xs btn-icon" @onclick="() => Toasts.Dismiss(t.Id)" aria-label="Dismiss">x</button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+    public void Dispose() => Toasts.Changed -= OnChanged;
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private static string KindClass(ToastKind k) => k switch
+    {
+        ToastKind.Ok => "ok",
+        ToastKind.Err => "err",
+        _ => "info"
+    };
+}

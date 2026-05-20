@@ -1,0 +1,51 @@
+@page "/dashboard"
+@layout DashboardLayout
+@rendermode InteractiveServer
+@inject ICollectionService Collections
+@inject IEndpointService Endpoints
+@inject OwnerContext Owner
+@inject DashboardState State
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageTitle>DummyForge — Dashboard</PageTitle>
+
+<div class="dashboard">
+    <header class="topbar">
+        <a href="/" class="topbar-brand">
+            <span class="logo-mark">DF</span>
+            <span>DummyForge</span>
+        </a>
+        <div class="topbar-actions">
+            @if (State.IsDirty)
+            {
+                <span class="dirty-indicator">Unsaved changes</span>
+            }
+            <a class="btn btn-sm" href="/">Home</a>
+        </div>
+    </header>
+
+    <CollectionsSidebar OnEndpointCreateRequested="@(() => _editor?.StartNew())" />
+
+    <main class="main">
+        <EndpointEditor @ref="_editor" />
+    </main>
+
+    <TestPanel />
+</div>
+
+@code {
+    private EndpointEditor? _editor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.BaseUrl = Nav.BaseUri.TrimEnd('/');
+        State.Changed += OnStateChanged;
+        var mine = await Collections.ListMineAsync(Owner.Token);
+        State.SetCollections(mine);
+    }
+
+    private void OnStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

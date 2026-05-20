@@ -1,0 +1,227 @@
+@inject ICollectionService Collections
+@inject IEndpointService Endpoints
+@inject OwnerContext Owner
+@inject DashboardState State
+@inject ToastService Toasts
+@implements IDisposable
+
+<aside class="sidebar">
+    <div class="sidebar-header">
+        <span class="sidebar-title">Collections</span>
+        <button class="btn btn-sm btn-icon" title="New collection" @onclick="StartCreate" aria-label="New collection">+</button>
+    </div>
+    <div class="sidebar-list">
+        @if (_creating)
+        {
+            <div style="padding:6px 8px 10px;">
+                <div class="form-row">
+                    <input class="input mono" placeholder="slug" maxlength="40" @bind="_newSlug" @bind:event="oninput" @ref="_slugInputRef" @onkeydown="OnSlugKey" />
+                </div>
+                <div class="form-row">
+                    <input class="input" placeholder="Display name" maxlength="120" @bind="_newName" @bind:event="oninput" @onkeydown="OnSlugKey" />
+                </div>
+                @if (!string.IsNullOrEmpty(_createError))
+                {
+                    <div class="error-text">@_createError</div>
+                }
+                <div style="display:flex; gap:6px; margin-top:8px;">
+                    <button class="btn btn-sm btn-primary" disabled="@(!CanCreate)" @onclick="DoCreate">Create</button>
+                    <button class="btn btn-sm" @onclick="CancelCreate">Cancel</button>
+                </div>
+            </div>
+        }
+
+        @if (State.Collections.Count == 0 && !_creating)
+        {
+            <div style="padding: 16px 12px; color: var(--text-muted); font-size: 12px; text-align: center;">
+                No collections yet.<br/>Click + to create one.
+            </div>
+        }
+
+        @foreach (var c in State.Collections)
+        {
+            <div class="sidebar-section" @key="c.Id">
+                <div class="collection-row @(State.ActiveCollection?.Id == c.Id ? "active" : "")"
+                     @onclick="() => Select(c)">
+                    <span class="name">@c.Name</span>
+                    <span class="slug">/@c.Slug</span>
+                    <span class="actions">
+                        <button class="btn btn-ghost btn-xs btn-icon" title="Rename" @onclick:stopPropagation="true"
+                                @onclick="() => StartRename(c)" aria-label="Rename">✎</button>
+                        <button class="btn btn-ghost btn-xs btn-icon" title="Delete" @onclick:stopPropagation="true"
+                                @onclick="() => RequestDelete(c)" aria-label="Delete">×</button>
+                    </span>
+                </div>
+
+                @if (State.ActiveCollection?.Id == c.Id)
+                {
+                    <div style="margin: 4px 0 6px;">
+                        @foreach (var e in State.Endpoints)
+                        {
+                            <div class="endpoint-row @(State.ActiveEndpoint?.Id == e.Id ? "active" : "")"
+                                 @onclick="() => SelectEndpoint(e)" @key="e.Id">
+                                <MethodPill Method="@e.Method" />
+                                <span class="path">@e.Path</span>
+                            </div>
+                        }
+                        <div class="endpoint-row" style="color:var(--accent);" @onclick="StartCreateEndpoint">
+                            <span style="font-family:var(--font-mono);font-size:11px;">+ Add endpoint</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</aside>
+
+<ConfirmModal Visible="_deleteVisible"
+              Title="Delete this collection?"
+              Body="@($"This will remove '{_pendingDelete?.Name}' and all its mock endpoints. Mock URLs under /{_pendingDelete?.Slug} will stop working.")"
+              ConfirmText="Delete"
+              CancelText="Keep it"
+              Danger="true"
+              OnConfirmed="DoDelete"
+              OnCancelled="() => { _deleteVisible = false; StateHasChanged(); }" />
+
+@if (_renameVisible)
+{
+    <div class="modal-backdrop" style="z-index:1001" @onclick="() => { _renameVisible = false; StateHasChanged(); }">
+        <div class="modal" @onclick:stopPropagation="true">
+            <h3>Rename collection</h3>
+            <p>Change the display name. The slug stays the same so URLs keep working.</p>
+            <div class="form-row">
+                <label class="label">Display name</label>
+                <input class="input" @bind="_renameName" @bind:event="oninput" maxlength="120" />
+            </div>
+            <div class="form-row">
+                <label class="label">Description (optional)</label>
+                <input class="input" @bind="_renameDesc" @bind:event="oninput" maxlength="500" />
+            </div>
+            <div class="modal-actions">
+                <button class="btn" @onclick="() => { _renameVisible = false; StateHasChanged(); }">Cancel</button>
+                <button class="btn btn-primary" @onclick="DoRename" disabled="@string.IsNullOrWhiteSpace(_renameName)">Save</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnEndpointCreateRequested { get; set; }
+
+    private bool _creating;
+    private string _newSlug = "";
+    private string _newName = "";
+    private string? _createError;
+    private ElementReference _slugInputRef;
+
+    private bool _renameVisible;
+    private Collection? _renameTarget;
+    private string _renameName = "";
+    private string _renameDesc = "";
+
+    private bool _deleteVisible;
+    private Collection? _pendingDelete;
+
+    private bool CanCreate => !string.IsNullOrWhiteSpace(_newSlug) && !string.IsNullOrWhiteSpace(_newName);
+
+    protected override void OnInitialized()
+    {
+        State.Changed += OnStateChanged;
+    }
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+    private void OnStateChanged() => InvokeAsync(StateHasChanged);
+
+    private void StartCreate()
+    {
+        _creating = true;
+        _newSlug = "";
+        _newName = "";
+        _createError = null;
+    }
+
+    private void CancelCreate()
+    {
+        _creating = false;
+        _createError = null;
+    }
+
+    private async Task DoCreate()
+    {
+        if (!CanCreate) return;
+        var result = await Collections.CreateAsync(_newSlug, _newName, null, Owner.Token);
+        if (!result.IsOk)
+        {
+            _createError = result.Error;
+            return;
+        }
+        Toasts.Ok($"Collection '{result.Value!.Slug}' created");
+        _creating = false;
+        var mine = await Collections.ListMineAsync(Owner.Token);
+        State.SetCollections(mine);
+        await Select(result.Value);
+    }
+
+    private void OnSlugKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && CanCreate) _ = DoCreate();
+        if (e.Key == "Escape") CancelCreate();
+    }
+
+    private async Task Select(Collection c)
+    {
+        if (State.ActiveCollection?.Id == c.Id) return;
+        var eps = await Endpoints.ListAsync(c.Id, Owner.Token);
+        State.SetActiveCollection(c, eps);
+    }
+
+    private void SelectEndpoint(MockEndpoint e)
+    {
+        State.SetActiveEndpoint(e);
+    }
+
+    private void StartCreateEndpoint() => _ = OnEndpointCreateRequested.InvokeAsync();
+
+    private void StartRename(Collection c)
+    {
+        _renameTarget = c;
+        _renameName = c.Name;
+        _renameDesc = c.Description ?? "";
+        _renameVisible = true;
+    }
+
+    private async Task DoRename()
+    {
+        if (_renameTarget is null || string.IsNullOrWhiteSpace(_renameName)) return;
+        var r = await Collections.RenameAsync(_renameTarget.Id, _renameName, _renameDesc, Owner.Token);
+        if (!r.IsOk) { Toasts.Err(r.Error!); return; }
+        Toasts.Ok("Renamed");
+        _renameVisible = false;
+        var mine = await Collections.ListMineAsync(Owner.Token);
+        State.SetCollections(mine);
+        if (State.ActiveCollection?.Id == _renameTarget.Id)
+        {
+            var refreshed = mine.FirstOrDefault(x => x.Id == _renameTarget.Id);
+            if (refreshed != null) State.SetActiveCollection(refreshed, State.Endpoints);
+        }
+    }
+
+    private void RequestDelete(Collection c)
+    {
+        _pendingDelete = c;
+        _deleteVisible = true;
+    }
+
+    private async Task DoDelete()
+    {
+        if (_pendingDelete is null) return;
+        var r = await Collections.DeleteAsync(_pendingDelete.Id, Owner.Token);
+        _deleteVisible = false;
+        if (!r.IsOk) { Toasts.Err(r.Error!); return; }
+        Toasts.Ok("Collection deleted");
+        var mine = await Collections.ListMineAsync(Owner.Token);
+        if (State.ActiveCollection?.Id == _pendingDelete.Id)
+            State.SetActiveCollection(null);
+        State.SetCollections(mine);
+    }
+}

@@ -1,0 +1,93 @@
+@inject DashboardState State
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@implements IDisposable
+
+<aside class="test-panel">
+    @if (State.ActiveCollection is null)
+    {
+        <h4>Test it</h4>
+        <p style="color:var(--text-muted); font-size:13px; margin:0;">
+            Select or create a collection to see the live mock URL here.
+        </p>
+    }
+    else
+    {
+        <div>
+            <h4 style="margin-bottom:8px;">Mock URL</h4>
+            <div class="url-box">
+                @if (State.ActiveEndpoint is not null)
+                {
+                    <span class="verb">@State.ActiveEndpoint.Method</span>
+                    <span class="url">@FullUrl</span>
+                }
+                else
+                {
+                    <span class="verb">GET</span>
+                    <span class="url">@_collectionPrefix<span style="color:var(--text-muted)">/&lt;endpoint&gt;</span></span>
+                }
+            </div>
+            <div style="display:flex; gap:6px; margin-top:8px;">
+                <button class="btn btn-sm btn-block" @onclick="CopyUrl" disabled="@(State.ActiveEndpoint is null)">Copy URL</button>
+                <button class="btn btn-sm btn-block" @onclick="CopyCurl" disabled="@(State.ActiveEndpoint is null)">Copy cURL</button>
+            </div>
+        </div>
+
+        <div>
+            <h4 style="margin-bottom:8px;">Recent hits</h4>
+            <HitLogList CollectionId="State.ActiveCollection.Id" EndpointId="State.ActiveEndpoint?.Id" />
+        </div>
+    }
+</aside>
+
+@code {
+    private string _collectionPrefix = "";
+
+    protected override void OnInitialized() => State.Changed += OnChanged;
+    public void Dispose() => State.Changed -= OnChanged;
+    private void OnChanged()
+    {
+        UpdatePrefix();
+        InvokeAsync(StateHasChanged);
+    }
+
+    protected override void OnParametersSet() => UpdatePrefix();
+
+    private void UpdatePrefix()
+    {
+        if (State.ActiveCollection is null) { _collectionPrefix = ""; return; }
+        var baseUrl = string.IsNullOrEmpty(State.BaseUrl) ? "" : State.BaseUrl.TrimEnd('/');
+        _collectionPrefix = $"{baseUrl}/{State.ActiveCollection.Slug}";
+    }
+
+    private string FullUrl
+    {
+        get
+        {
+            if (State.ActiveCollection is null || State.ActiveEndpoint is null) return "";
+            var path = State.ActiveEndpoint.Path.StartsWith('/') ? State.ActiveEndpoint.Path : "/" + State.ActiveEndpoint.Path;
+            return _collectionPrefix + path;
+        }
+    }
+
+    private async Task CopyUrl()
+    {
+        var ok = await JS.InvokeAsync<bool>("dfApp.copyText", FullUrl);
+        if (ok) Toasts.Ok("URL copied"); else Toasts.Err("Copy failed");
+    }
+
+    private async Task CopyCurl()
+    {
+        if (State.ActiveEndpoint is null) return;
+        var method = State.ActiveEndpoint.Method.ToUpperInvariant();
+        var url = FullUrl;
+        var sb = new System.Text.StringBuilder();
+        sb.Append("curl -X ").Append(method).Append(" \"").Append(url).Append('"');
+        if (method is "POST" or "PUT" or "PATCH")
+        {
+            sb.Append(" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"example\": true}'");
+        }
+        var ok = await JS.InvokeAsync<bool>("dfApp.copyText", sb.ToString());
+        if (ok) Toasts.Ok("cURL copied"); else Toasts.Err("Copy failed");
+    }
+}

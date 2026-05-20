@@ -1,0 +1,118 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="editor-wrap">
+    <div class="editor-toolbar">
+        <span>response.json</span>
+        <div class="actions">
+            <button class="btn btn-ghost btn-xs" @onclick="FormatAsync" title="Format JSON">Format</button>
+        </div>
+    </div>
+    @if (_useFallback)
+    {
+        <textarea class="textarea mono" style="height:320px; border:none; border-radius:0; background:var(--bg-elev-1);"
+                  spellcheck="false"
+                  @bind="_fallbackValue" @bind:event="oninput" @bind:after="OnFallbackChanged"></textarea>
+    }
+    else
+    {
+        <div class="monaco-host" @ref="_host"></div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    private ElementReference _host;
+    private DotNetObjectReference<MonacoEditor>? _ref;
+    private string? _editorId;
+    private string _lastValue = "";
+    private bool _useFallback;
+    private string _fallbackValue = "";
+    private string? _appliedValue;
+
+    protected override void OnParametersSet()
+    {
+        if (_useFallback && Value != _appliedValue)
+        {
+            _fallbackValue = Value ?? "";
+            _appliedValue = Value;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ref = DotNetObjectReference.Create(this);
+            try
+            {
+                _editorId = await JS.InvokeAsync<string?>("dfMonaco.create", _host, Value ?? "", _ref);
+            }
+            catch
+            {
+                _editorId = null;
+            }
+            if (_editorId is null)
+            {
+                _useFallback = true;
+                _fallbackValue = Value ?? "";
+                _appliedValue = Value;
+                StateHasChanged();
+            }
+            _lastValue = Value ?? "";
+        }
+        else if (!_useFallback && _editorId is not null && (Value ?? "") != _lastValue)
+        {
+            _lastValue = Value ?? "";
+            await JS.InvokeVoidAsync("dfMonaco.setValue", _editorId, _lastValue);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnEditorChange(string value)
+    {
+        _lastValue = value;
+        _appliedValue = value;
+        return ValueChanged.InvokeAsync(value);
+    }
+
+    private async Task OnFallbackChanged()
+    {
+        _appliedValue = _fallbackValue;
+        await ValueChanged.InvokeAsync(_fallbackValue);
+    }
+
+    public async Task FormatAsync()
+    {
+        if (_useFallback)
+        {
+            var formatted = await JS.InvokeAsync<string?>("dfMonaco.formatJsonString", _fallbackValue);
+            if (!string.IsNullOrEmpty(formatted))
+            {
+                _fallbackValue = formatted;
+                _appliedValue = formatted;
+                await ValueChanged.InvokeAsync(formatted);
+            }
+            return;
+        }
+        if (_editorId is null) return;
+        var result = await JS.InvokeAsync<string?>("dfMonaco.format", _editorId);
+        if (result != null)
+        {
+            _lastValue = result;
+            _appliedValue = result;
+            await ValueChanged.InvokeAsync(result);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_editorId is not null)
+        {
+            try { await JS.InvokeVoidAsync("dfMonaco.dispose", _editorId); } catch { }
+        }
+        _ref?.Dispose();
+    }
+}

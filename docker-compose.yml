@@ -1,0 +1,16 @@
+services:
+  dummyforge:
+    build:
+      context: ./src/DummyForge.Web
+    image: dummyforge:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Default: "Data Source=/data/dummyforge.db"
+    volumes:
+      - dummyforge-data:/data
+
+volumes:
+  dummyforge-data:
