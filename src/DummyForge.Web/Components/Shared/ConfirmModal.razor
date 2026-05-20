@@ -1,0 +1,27 @@
+@if (Visible)
+{
+    <div class="modal-backdrop" @onclick="OnCancel">
+        <div class="modal" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <h3>@Title</h3>
+            <p>@Body</p>
+            <div class="modal-actions">
+                <button class="btn" @onclick="OnCancel">@CancelText</button>
+                <button class="btn @(Danger ? "btn-danger" : "btn-primary")" @onclick="OnConfirm">@ConfirmText</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Are you sure?";
+    [Parameter] public string Body { get; set; } = "";
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public string CancelText { get; set; } = "Cancel";
+    [Parameter] public bool Danger { get; set; }
+    [Parameter] public EventCallback OnConfirmed { get; set; }
+    [Parameter] public EventCallback OnCancelled { get; set; }
+
+    private async Task OnConfirm() => await OnConfirmed.InvokeAsync();
+    private async Task OnCancel() => await OnCancelled.InvokeAsync();
+}

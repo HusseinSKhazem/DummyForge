@@ -1,0 +1,4 @@
+@code {
+    [Parameter] public string Method { get; set; } = "GET";
+}
+<span class="method-pill @Method.ToUpperInvariant()">@Method.ToUpperInvariant()</span>

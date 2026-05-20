@@ -1,0 +1,107 @@
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@implements IDisposable
+
+@if (_hits.Count == 0)
+{
+    <p style="color:var(--text-muted); font-size:12px; margin:0;">
+        No requests yet. Send one to the mock URL and they'll appear here.
+    </p>
+}
+else
+{
+    <div class="hit-log">
+        @foreach (var h in _hits)
+        {
+            <div class="hit-row" @key="h.Id" @onclick="() => Toggle(h.Id)">
+                <div class="hit-head">
+                    <MethodPill Method="@h.Method" />
+                    <span class="path">@h.Path</span>
+                    <span class="status @StatusClass(h.StatusCode)">@h.StatusCode</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-dim); margin-top:4px; font-family:var(--font-mono);">
+                    <span>@h.Timestamp.ToString("HH:mm:ss")</span>
+                    <span>@h.DurationMs ms</span>
+                </div>
+                @if (_open.Contains(h.Id))
+                {
+                    <div class="hit-detail">@BuildDetail(h)</div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid? CollectionId { get; set; }
+    [Parameter] public Guid? EndpointId { get; set; }
+
+    private List<HitLog> _hits = new();
+    private HashSet<long> _open = new();
+    private CancellationTokenSource? _cts;
+
+    protected override void OnParametersSet()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        _ = LoopAsync(_cts.Token);
+    }
+
+    private async Task LoopAsync(CancellationToken ct)
+    {
+        await Load();
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(5000, ct); }
+            catch (OperationCanceledException) { return; }
+            await Load();
+        }
+    }
+
+    private async Task Load()
+    {
+        if (CollectionId is null) { _hits = new(); await InvokeAsync(StateHasChanged); return; }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var q = db.HitLogs.AsNoTracking().Where(h => h.CollectionId == CollectionId);
+        if (EndpointId is not null)
+            q = q.Where(h => h.EndpointId == EndpointId);
+        _hits = await q.OrderByDescending(h => h.Id).Take(50).ToListAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void Toggle(long id)
+    {
+        if (!_open.Add(id)) _open.Remove(id);
+    }
+
+    private static string StatusClass(int s) => s switch
+    {
+        >= 200 and < 300 => "ok",
+        >= 300 and < 500 => "warn",
+        _ => "bad"
+    };
+
+    private static string Trim(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+
+    private static string BuildDetail(HitLog h)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("From: ").Append(h.RemoteIp ?? "?").Append('\n');
+        sb.Append("UA: ").Append(string.IsNullOrEmpty(h.UserAgent) ? "—" : Trim(h.UserAgent, 80)).Append("\n\n");
+        sb.Append("Headers:\n").Append(PrettyJson(h.RequestHeaders));
+        if (!string.IsNullOrEmpty(h.RequestBody))
+            sb.Append("\n\nBody:\n").Append(h.RequestBody);
+        return sb.ToString();
+    }
+
+    private static string PrettyJson(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch { return json; }
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}

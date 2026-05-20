@@ -1,7 +1,83 @@
-﻿@page "/"
+@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>DummyForge — mock APIs in seconds</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="landing">
+    <nav class="landing-nav">
+        <a href="/" class="topbar-brand">
+            <span class="logo-mark">DF</span>
+            <span>DummyForge</span>
+        </a>
+        <div class="nav-links">
+            <a href="#how">How it works</a>
+            <a href="/dashboard" class="btn btn-primary btn-sm">Open dashboard</a>
+        </div>
+    </nav>
 
-Welcome to your new app.
+    <section class="hero">
+        <h1>Mock any API.<br/>Keep the <span class="accent">exact</span> path.</h1>
+        <p class="sub">
+            Paste a JSON response, define the endpoint, get a working mock URL.
+            Real-to-mock swap is one variable change. No SDK rewrite, no path translation.
+        </p>
+        <div class="cta-row">
+            <a href="/dashboard" class="btn btn-primary btn-lg">Start mocking</a>
+            <a href="#how" class="btn btn-lg">See how</a>
+        </div>
+
+        <div class="swap-demo">
+            <div class="row">
+                <span class="label-tag">Real</span>
+                <span class="strike">https://</span><span class="strike">hussein.qa</span><span class="tail">/mojservice/getresults</span>
+            </div>
+            <div class="row">
+                <span class="label-tag">Mock</span>
+                <span style="color:var(--text-muted)">https://</span><span class="highlight-host">dummyforge.app</span><span class="tail">/mojservice/getresults</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="features">
+        <div class="feature">
+            <div class="icon">/</div>
+            <h3>Identical paths</h3>
+            <p>Your collection slug becomes the first path segment. Swap base URL, ship.</p>
+        </div>
+        <div class="feature">
+            <div class="icon">{ }</div>
+            <h3>Paste JSON, done</h3>
+            <p>Monaco editor with formatting, linting and live preview. No schema dance.</p>
+        </div>
+        <div class="feature">
+            <div class="icon">⏱</div>
+            <h3>Realistic conditions</h3>
+            <p>Set status codes, response headers, and per-endpoint latency up to 10 seconds.</p>
+        </div>
+    </section>
+
+    <section class="howitworks" id="how">
+        <h2>Three steps. Two minutes.</h2>
+        <div class="steps">
+            <div class="step">
+                <span class="num">1</span>
+                <h4>Create a collection</h4>
+                <p>Pick a slug like <code>mojservice</code>. That's the URL prefix every endpoint will share.</p>
+            </div>
+            <div class="step">
+                <span class="num">2</span>
+                <h4>Add endpoints</h4>
+                <p>Method, path with <code>:params</code>, status code, headers, and the JSON body to return.</p>
+            </div>
+            <div class="step">
+                <span class="num">3</span>
+                <h4>Hit the URL</h4>
+                <p>Point your client at <code>/yourSlug/yourPath</code>. Inspect every request in real time.</p>
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <span>DummyForge — open mock API builder</span>
+        <span class="mono">v1.0</span>
+    </footer>
+</div>

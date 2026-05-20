@@ -26,12 +26,15 @@ public class Program
             var dbPath = builder.Configuration.GetConnectionString("Default")
                 ?? $"Data Source={Path.Combine(builder.Environment.ContentRootPath, "dummyforge.db")}";
 
-            builder.Services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(dbPath));
+            builder.Services.AddDbContextFactory<ApplicationDbContext>(o => o.UseSqlite(dbPath));
+            builder.Services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
             builder.Services.AddScoped<OwnerContext>();
             builder.Services.AddScoped<ICollectionService, CollectionService>();
             builder.Services.AddScoped<IEndpointService, EndpointService>();
             builder.Services.AddSingleton<IMockResolver, MockResolver>();
             builder.Services.AddSingleton<IHitLogger, HitLogger>();
+            builder.Services.AddScoped<ToastService>();
+            builder.Services.AddScoped<DashboardState>();
             builder.Services.AddHostedService<HitLogDrainService>();
             builder.Services.AddHostedService<HitLogRetentionService>();
 
