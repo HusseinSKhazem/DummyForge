@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DummyForge.Web/DummyForge.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DummyForge.Web.Tests/DummyForge.Web.Tests.csproj" />
+  </Folder>
+</Solution>
