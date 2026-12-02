@@ -16,3 +16,6 @@ node_modules/
 # Local settings with real API keys — never commit
 appsettings.*.json
 !appsettings.json
+
+# Local Claude Code settings
+.claude/settings.local.json
