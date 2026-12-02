@@ -1,5 +1,10 @@
 # DummyForge
 
+[![CI](https://github.com/HusseinSKhazem/DummyForge/actions/workflows/ci.yml/badge.svg)](https://github.com/HusseinSKhazem/DummyForge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Blazor](https://img.shields.io/badge/Blazor-Server-512BD4?logo=blazor&logoColor=white)
+
 Mock REST APIs by pasting JSON. Mock URLs preserve the exact path structure of
 the real API, so swapping from real to mock in client code is a single base-URL
 change — no path rewriting, no SDK changes.
@@ -15,6 +20,8 @@ Mock:  https://dummyforge.app/mojservice/getresults
 - Add endpoints (method + path + status code + headers + JSON body + latency)
 - Path params via `:name` syntax (`/case/:id`, `/users/:userId/posts/:postId`)
 - More specific matches win over param-heavy ones (`/users/me` beats `/users/:id` for `/users/me`)
+- **Response scenarios** — cycle through several status/body pairs per endpoint (round-robin or random) to test error handling and retries
+- **AI-generated responses** (optional) — Claude returns fresh values in the same JSON shape on every request; falls back to the static body when no API key is set
 - Real-time hit log (last 50 requests per endpoint, headers + body)
 - No login. Anonymous browser cookie scopes ownership invisibly.
 
@@ -40,6 +47,14 @@ Run tests:
 ```bash
 dotnet test
 ```
+
+### Enabling AI responses (optional)
+
+```bash
+dotnet user-secrets set "Anthropic:ApiKey" "<your key>" --project src/DummyForge.Web
+```
+
+Or set the `Anthropic__ApiKey` environment variable. Without a key, endpoints serve their static body.
 
 ## Run with Docker
 
@@ -91,3 +106,12 @@ tests/DummyForge.Web.Tests/   MockResolver, services, validators
 ## License
 
 Personal flagship project. Add a license file before publishing.
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Planned features live in [TODO.md](TODO.md).
+
+## License
+
+[MIT](LICENSE)
+
