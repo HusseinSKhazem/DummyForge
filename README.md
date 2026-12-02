@@ -20,6 +20,8 @@ Mock:  https://dummyforge.app/mojservice/getresults
 - Add endpoints (method + path + status code + headers + JSON body + latency)
 - Path params via `:name` syntax (`/case/:id`, `/users/:userId/posts/:postId`)
 - More specific matches win over param-heavy ones (`/users/me` beats `/users/:id` for `/users/me`)
+- **Response scenarios** — cycle through several status/body pairs per endpoint (round-robin or random) to test error handling and retries
+- **AI-generated responses** (optional) — Claude returns fresh values in the same JSON shape on every request; falls back to the static body when no API key is set
 - Real-time hit log (last 50 requests per endpoint, headers + body)
 - No login. Anonymous browser cookie scopes ownership invisibly.
 
@@ -45,6 +47,14 @@ Run tests:
 ```bash
 dotnet test
 ```
+
+### Enabling AI responses (optional)
+
+```bash
+dotnet user-secrets set "Anthropic:ApiKey" "<your key>" --project src/DummyForge.Web
+```
+
+Or set the `Anthropic__ApiKey` environment variable. Without a key, endpoints serve their static body.
 
 ## Run with Docker
 
