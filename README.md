@@ -1,5 +1,10 @@
 # DummyForge
 
+[![CI](https://github.com/HusseinSKhazem/DummyForge/actions/workflows/ci.yml/badge.svg)](https://github.com/HusseinSKhazem/DummyForge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Blazor](https://img.shields.io/badge/Blazor-Server-512BD4?logo=blazor&logoColor=white)
+
 Mock REST APIs by pasting JSON. Mock URLs preserve the exact path structure of
 the real API, so swapping from real to mock in client code is a single base-URL
 change — no path rewriting, no SDK changes.
@@ -91,3 +96,12 @@ tests/DummyForge.Web.Tests/   MockResolver, services, validators
 ## License
 
 Personal flagship project. Add a license file before publishing.
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Planned features live in [TODO.md](TODO.md).
+
+## License
+
+[MIT](LICENSE)
+
